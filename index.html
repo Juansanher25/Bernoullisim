@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador del Teorema de Bernoulli</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-slate-100">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo } = React;
+
+        // --- ICONOS SVG ---
+        const SVGIcon = ({ children, className }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>{children}</svg>
+        );
+        const Activity = ({className}) => <SVGIcon className={className}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></SVGIcon>;
+        const Droplets = ({className}) => <SVGIcon className={className}><path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7 6.3 7 6.3s-2.29 2.76-3.29 3.76C2.57 11 2 12.11 2 13.25 2 15.47 3.8 17.3 6 17.3Z"/></SVGIcon>;
+        const Info = ({className}) => <SVGIcon className={className}><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></SVGIcon>;
+        const AlertTriangle = ({className}) => <SVGIcon className={className}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></SVGIcon>;
+        const ArrowRight = ({className}) => <SVGIcon className={className}><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></SVGIcon>;
+        const BarChart2 = ({className}) => <SVGIcon className={className}><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></SVGIcon>;
+        const Sliders = ({className}) => <SVGIcon className={className}><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></SVGIcon>;
+
+        // --- COMPONENTES UI REUTILIZABLES ---
+        const InputField = ({ label, value, onChange, unit, type = "number", step="any" }) => (
+            <div className="mb-3">
+                <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">{label}</label>
+                <div className="relative">
+                <input
+                    type={type} value={value} onChange={onChange} step={step}
+                    className="w-full pl-3 pr-12 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-sm font-medium text-slate-800"
+                />
+                {unit && (
+                    <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+                    <span className="text-slate-400 text-xs font-bold">{unit}</span>
+                    </div>
+                )}
+                </div>
+            </div>
+        );
+
+        const SelectField = ({ label, value, onChange, options }) => (
+            <div className="mb-3">
+                <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">{label}</label>
+                <select value={value} onChange={onChange} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-sm font-medium text-slate-800">
+                {options.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
+                </select>
+            </div>
+        );
+
+        // --- DIAGRAMA DINÁMICO MEJORADO ---
+        const DynamicBernoulliDiagram = ({ results, d1, d2 }) => {
+            if (!results) return <div className="w-full h-80 bg-slate-800 rounded-xl flex items-center justify-center text-slate-500">Cargando...</div>;
+
+            const { hz1, hz2, hp1, hp2, hd1, hd2, H_total, p2 } = results;
+
+            // Escalas espaciales
+            const maxZ = Math.max(H_total, hz1, hz2, 0);
+            const minZ = Math.min(0, hz1, hz2);
+            // Agregamos margen del 20% arriba y abajo para que no choque con los bordes
+            const range = (maxZ - minZ) * 1.3 || 1; 
+            const scaleY = 280 / range;
+            
+            // Función para convertir valores Z reales a coordenadas Y del SVG (el eje Y crece hacia abajo)
+            const getY = (val) => 40 + (maxZ - val) * scaleY;
+
+            // Grosor de tuberías (mapeo visual fijo para que no desaparezca si es muy delgada en metros)
+            const maxD = Math.max(d1, d2) || 1;
+            const w1 = Math.max((d1 / maxD) * 50, 15);
+            const w2 = Math.max((d2 / maxD) * 50, 15);
+
+            // Coordenadas X
+            const x1 = 150; // Sección 1
+            const x2 = 650; // Sección 2
+            
+            // Coordenadas Y para centros y niveles
+            const y1 = getY(hz1);
+            const y2 = getY(hz2);
+            const y_datum = getY(0);
+            
+            // Línea de Gradiente Hidráulico (HGL) = Z + P/rho*g
+            const y1_hgl = getY(hz1 + hp1);
+            const y2_hgl = getY(hz2 + hp2);
+            
+            // Línea de Energía Total (EGL) = Z + P/rho*g + v^2/2g = H_total
+            const y_egl = getY(H_total);
+
+            return (
+                <div className="w-full h-96 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden relative shadow-inner">
+                    <div className="absolute top-3 left-4 flex items-center gap-2 text-slate-400 text-xs font-bold uppercase tracking-wider bg-slate-900/80 px-2 py-1 rounded">
+                        <BarChart2 className="w-4 h-4" /> Distribución de Energía (HGL & EGL)
+                    </div>
+
+                    <svg viewBox="0 0 800 360" className="w-full h-full">
+                        <defs>
+                            <linearGradient id="pipeFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stopColor="#1e3a8a" />
+                                <stop offset="50%" stopColor="#3b82f6" />
+                                <stop offset="100%" stopColor="#1e3a8a" />
+                            </linearGradient>
+                            <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#facc15" />
+                            </marker>
+                        </defs>
+
+                        {/* Grid */}
+                        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+                            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#334155" strokeWidth="0.5"/>
+                        </pattern>
+                        <rect width="100%" height="100%" fill="url(#grid)" />
+
+                        {/* Datum (Z=0) */}
+                        <line x1="0" y1={y_datum} x2="800" y2={y_datum} stroke="#94a3b8" strokeWidth="2" strokeDasharray="6,4" />
+                        <text x="790" y={y_datum - 8} textAnchor="end" className="text-xs font-bold font-mono fill-slate-400">NIVEL DE REFERENCIA (Z=0)</text>
+
+                        {/* Línea de Energía Total (EGL) */}
+                        <line x1="50" y1={y_egl} x2="750" y2={y_egl} stroke="#ef4444" strokeWidth="2" strokeDasharray="8,4" />
+                        <text x="75" y={y_egl - 8} className="text-xs font-bold fill-red-400">EGL (Carga Total)</text>
+
+                        {/* Línea de Gradiente Hidráulico (HGL) */}
+                        <line x1={x1} y1={y1_hgl} x2={x2} y2={y2_hgl} stroke="#38bdf8" strokeWidth="2" strokeDasharray="4,4" />
+                        <text x="350" y={(y1_hgl + y2_hgl)/2 - 10} className="text-xs font-bold fill-sky-400" transform={`rotate(${Math.atan2(y2_hgl - y1_hgl, x2 - x1) * 180 / Math.PI}, 350, ${(y1_hgl + y2_hgl)/2})`}>HGL (Carga Piezométrica)</text>
+
+                        {/* Tubo Piezométrico 1 */}
+                        {hp1 > 0 && (
+                            <g>
+                                <line x1={x1} y1={y1 - w1/2} x2={x1} y2={y1_hgl} stroke="#3b82f6" strokeWidth="12" opacity="0.6"/>
+                                <line x1={x1} y1={y1 - w1/2} x2={x1} y2={y_egl - 20} stroke="#cbd5e1" strokeWidth="16" strokeLinecap="round" opacity="0.3"/>
+                                <line x1={x1 - 10} y1={y1_hgl} x2={x1 + 10} y2={y1_hgl} stroke="#60a5fa" strokeWidth="2"/>
+                            </g>
+                        )}
+                        
+                        {/* Tubo Piezométrico 2 */}
+                        {hp2 > 0 && (
+                            <g>
+                                <line x1={x2} y1={y2 - w2/2} x2={x2} y2={y2_hgl} stroke="#3b82f6" strokeWidth="12" opacity="0.6"/>
+                                <line x1={x2} y1={y2 - w2/2} x2={x2} y2={y_egl - 20} stroke="#cbd5e1" strokeWidth="16" strokeLinecap="round" opacity="0.3"/>
+                                <line x1={x2 - 10} y1={y2_hgl} x2={x2 + 10} y2={y2_hgl} stroke="#60a5fa" strokeWidth="2"/>
+                            </g>
+                        )}
+
+                        {/* Tubería Base (Cuerpo Principal 3D) */}
+                        <path 
+                            d={`M 0 ${y1 - w1/2} L 250 ${y1 - w1/2} L 550 ${y2 - w2/2} L 800 ${y2 - w2/2} L 800 ${y2 + w2/2} L 550 ${y2 + w2/2} L 250 ${y1 + w1/2} L 0 ${y1 + w1/2} Z`} 
+                            fill="url(#pipeFill)" 
+                            stroke="#1e40af" 
+                            strokeWidth="2"
+                        />
+                        
+                        {/* Líneas de Flujo Internas (Streamlines) */}
+                        <path d={`M 0 ${y1} L 250 ${y1} L 550 ${y2} L 800 ${y2}`} stroke="#93c5fd" strokeWidth="1.5" strokeDasharray="10,5" fill="none" opacity="0.6" />
+                        <path d={`M 0 ${y1 - w1/4} L 250 ${y1 - w1/4} L 550 ${y2 - w2/4} L 800 ${y2 - w2/4}`} stroke="#93c5fd" strokeWidth="1" strokeDasharray="6,6" fill="none" opacity="0.4" />
+                        <path d={`M 0 ${y1 + w1/4} L 250 ${y1 + w1/4} L 550 ${y2 + w2/4} L 800 ${y2 + w2/4}`} stroke="#93c5fd" strokeWidth="1" strokeDasharray="6,6" fill="none" opacity="0.4" />
+
+                        {/* Vectores de Velocidad */}
+                        <line x1={100} y1={y1} x2={100 + results.v1 * 8} y2={y1} stroke="#facc15" strokeWidth="3" markerEnd="url(#arrow)" />
+                        <line x1={600} y1={y2} x2={600 + results.v2 * 8} y2={y2} stroke="#facc15" strokeWidth="3" markerEnd="url(#arrow)" />
+
+                        {/* Etiquetas y Cotas Carga Dinámica */}
+                        <line x1={x1 + 25} y1={y1_hgl} x2={x1 + 25} y2={y_egl} stroke="#fca5a5" strokeWidth="2" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
+                        <text x={x1 + 35} y={(y1_hgl + y_egl)/2 + 4} className="text-[11px] fill-red-300 font-mono">v₁²/2g</text>
+
+                        <line x1={x2 + 25} y1={y2_hgl} x2={x2 + 25} y2={y_egl} stroke="#fca5a5" strokeWidth="2" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
+                        <text x={x2 + 35} y={(y2_hgl + y_egl)/2 + 4} className="text-[11px] fill-red-300 font-mono">v₂²/2g</text>
+
+                        {/* Etiquetas y Cotas de Presión */}
+                        {hp1 > 0 && (
+                            <g>
+                                <line x1={x1 - 25} y1={y1} x2={x1 - 25} y2={y1_hgl} stroke="#7dd3fc" strokeWidth="2" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
+                                <text x={x1 - 32} y={(y1 + y1_hgl)/2 + 4} textAnchor="end" className="text-[11px] fill-sky-300 font-mono">P₁/γ</text>
+                            </g>
+                        )}
+                        {hp2 > 0 && (
+                            <g>
+                                <line x1={x2 - 25} y1={y2} x2={x2 - 25} y2={y2_hgl} stroke="#7dd3fc" strokeWidth="2" markerEnd="url(#arrow)" markerStart="url(#arrow)" />
+                                <text x={x2 - 32} y={(y2 + y2_hgl)/2 + 4} textAnchor="end" className="text-[11px] fill-sky-300 font-mono">P₂/γ</text>
+                            </g>
+                        )}
+
+                        {/* Puntos y Elevaciones */}
+                        <circle cx={x1} cy={y1} r="5" fill="#f8fafc" stroke="#475569" strokeWidth="2" />
+                        <text x={x1} y={y1 + w1/2 + 16} textAnchor="middle" className="text-sm font-bold fill-white drop-shadow-md">Sección 1</text>
+                        <line x1={x1} y1={y1} x2={x1} y2={y_datum} stroke="#94a3b8" strokeWidth="1" strokeDasharray="2,2"/>
+                        
+                        <circle cx={x2} cy={y2} r="5" fill="#f8fafc" stroke="#475569" strokeWidth="2" />
+                        <text x={x2} y={y2 + w2/2 + 16} textAnchor="middle" className="text-sm font-bold fill-white drop-shadow-md">Sección 2</text>
+                        <line x1={x2} y1={y2} x2={x2} y2={y_datum} stroke="#94a3b8" strokeWidth="1" strokeDasharray="2,2"/>
+
+                    </svg>
+                </div>
+            );
+        };
+
+        // --- COMPONENTE PRINCIPAL ---
+        function BernoulliSimulator() {
+            // Estados obligatorios
+            const [rho, setRho] = useState(1000); // kg/m3
+            const [q, setQ] = useState(100);
+            const [qUnit, setQUnit] = useState('L/min');
+            
+            const [p1, setP1] = useState(200); // kPa manométrica
+            const [z1, setZ1] = useState(0); // m
+            const [d1, setD1] = useState(50); // mm
+            
+            const [d2, setD2] = useState(25); // mm
+            const [dUnit, setDUnit] = useState('mm');
+
+            // Estado de incógnita a resolver
+            const [solveFor, setSolveFor] = useState('P2'); // 'P2' o 'Z2'
+            const [z2Input, setZ2Input] = useState(5); // Si resuelve P2, necesita Z2
+            const [p2Input, setP2Input] = useState(150); // Si resuelve Z2, necesita P2
+
+            // Motor Físico (useMemo)
+            const results = useMemo(() => {
+                try {
+                    const g = 9.81;
+                    const _rho = parseFloat(rho) || 1000;
+                    const _q = parseFloat(q) || 0;
+                    
+                    // Convertir caudal a m³/s
+                    let q_m3s = 0;
+                    if (qUnit === 'L/min') q_m3s = _q / 60000;
+                    else if (qUnit === 'm3/h') q_m3s = _q / 3600;
+                    else if (qUnit === 'GPM') q_m3s = _q * 0.0000630902;
+
+                    // Convertir diámetros a m
+                    const fD = dUnit === 'in' ? 0.0254 : 0.001;
+                    const d1_m = (parseFloat(d1) || 1) * fD;
+                    const d2_m = (parseFloat(d2) || 1) * fD;
+
+                    // Velocidades (Continuidad)
+                    const a1 = (Math.PI * Math.pow(d1_m, 2)) / 4;
+                    const a2 = (Math.PI * Math.pow(d2_m, 2)) / 4;
+                    const v1 = q_m3s / a1;
+                    const v2 = q_m3s / a2;
+
+                    // Cargas en Sección 1 (m.c.l. - metros de columna de líquido)
+                    const _p1_Pa = (parseFloat(p1) || 0) * 1000;
+                    const _z1 = parseFloat(z1) || 0;
+                    
+                    const hp1 = _p1_Pa / (_rho * g); // Carga de Presión
+                    const hz1 = _z1;                 // Carga de Elevación
+                    const hd1 = Math.pow(v1, 2) / (2 * g); // Carga Dinámica (Velocidad)
+                    
+                    const H_total = hp1 + hz1 + hd1; // Energía Total (Constante)
+
+                    // Cálculos para Sección 2
+                    let hp2 = 0, hz2 = 0, _p2 = 0, _z2 = 0;
+                    const hd2 = Math.pow(v2, 2) / (2 * g);
+
+                    if (solveFor === 'P2') {
+                        _z2 = parseFloat(z2Input) || 0;
+                        hz2 = _z2;
+                        hp2 = H_total - hz2 - hd2;
+                        _p2 = (hp2 * _rho * g) / 1000; // kPa
+                    } else {
+                        _p2 = parseFloat(p2Input) || 0;
+                        const _p2_Pa = _p2 * 1000;
+                        hp2 = _p2_Pa / (_rho * g);
+                        hz2 = H_total - hp2 - hd2;
+                        _z2 = hz2;
+                    }
+
+                    // Variaciones
+                    const delta_p = _p2 - parseFloat(p1); // kPa
+                    const delta_hp = hp2 - hp1; // m
+                    const delta_hz = hz2 - hz1; // m
+                    const delta_hd = hd2 - hd1; // m
+
+                    return {
+                        v1, v2,
+                        H_total,
+                        hp1, hz1, hd1,
+                        hp2, hz2, hd2,
+                        p2: _p2, z2: _z2,
+                        delta_p, delta_hp, delta_hz, delta_hd
+                    };
+                } catch (e) {
+                    return null;
+                }
+            }, [rho, q, qUnit, p1, z1, d1, d2, dUnit, solveFor, z2Input, p2Input]);
+
+            // Generador de explicaciones expertas
+            const getInsights = () => {
+                if (!results) return [];
+                const insights = [];
+
+                if (results.delta_hd > 0) {
+                    insights.push({ type: 'info', text: `Como la tubería se redujo, la velocidad aumentó (de ${results.v1.toFixed(2)} a ${results.v2.toFixed(2)} m/s). Esto incrementó la energía dinámica en +${results.delta_hd.toFixed(2)} m.` });
+                } else if (results.delta_hd < 0) {
+                    insights.push({ type: 'info', text: `Como la tubería se amplió, la velocidad se redujo (de ${results.v1.toFixed(2)} a ${results.v2.toFixed(2)} m/s). Esto disminuyó la energía dinámica en ${results.delta_hd.toFixed(2)} m.` });
+                }
+
+                if (results.delta_hz > 0) {
+                    insights.push({ type: 'info', text: `El fluido subió a una mayor elevación (+${results.delta_hz.toFixed(2)} m), lo que requiere consumir parte de la energía total convirtiéndola en energía potencial.` });
+                } else if (results.delta_hz < 0) {
+                    insights.push({ type: 'info', text: `El fluido descendió (${results.delta_hz.toFixed(2)} m). Esta pérdida de energía potencial se transfiere al sistema aumentando la presión o la velocidad.` });
+                }
+
+                if (results.delta_hp < 0) {
+                    insights.push({ type: 'warning', text: `La presión estática cayó dramáticamente (${results.delta_p.toFixed(2)} kPa). Esto ocurre para compensar el aumento de velocidad (Efecto Venturi) o el aumento de elevación, manteniendo la energía total constante según Bernoulli.` });
+                } else if (results.delta_hp > 0) {
+                    insights.push({ type: 'success', text: `La presión estática aumentó en +${results.delta_p.toFixed(2)} kPa. La energía se recuperó gracias a la caída de velocidad o descenso de elevación.` });
+                }
+
+                if (results.p2 < 0) {
+                    insights.push({ type: 'danger', text: '¡ALERTA! La presión P2 calculada es negativa (presión de vacío). Si esta presión cae por debajo de la presión de vapor del líquido, ocurrirá cavitación severa y la ecuación de Bernoulli ideal dejará de ser válida.' });
+                }
+
+                return insights;
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-100 p-4 font-sans pb-12">
+                    <div className="max-w-6xl mx-auto space-y-6">
+                        
+                        {/* HEADER */}
+                        <header className="bg-gradient-to-r from-indigo-800 to-blue-700 rounded-xl p-6 shadow-lg text-white">
+                            <div className="flex items-center gap-4">
+                                <Activity className="w-10 h-10 text-indigo-300" />
+                                <div>
+                                    <h1 className="text-3xl font-bold tracking-tight">Simulador del Teorema de Bernoulli</h1>
+                                    <p className="text-indigo-200 mt-1">Fluido Ideal (Sin fricción): <b>H = P/(ρg) + Z + v²/2g = Constante</b></p>
+                                </div>
+                            </div>
+                        </header>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                            
+                            {/* PANEL IZQUIERDO: CONTROLES */}
+                            <div className="lg:col-span-4 space-y-4">
+                                
+                                {/* Fluido y Flujo */}
+                                <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
+                                        <Droplets className="w-4 h-4 text-blue-500" />
+                                        <h2 className="font-bold text-slate-800 text-sm">Propiedades Generales</h2>
+                                    </div>
+                                    <div className="p-4 grid grid-cols-2 gap-3">
+                                        <div className="col-span-2">
+                                            <InputField label="Densidad (ρ)" value={rho} onChange={e => setRho(e.target.value)} unit="kg/m³" />
+                                        </div>
+                                        <InputField label="Caudal (Q)" value={q} onChange={e => setQ(e.target.value)} />
+                                        <SelectField label="Unidad Q" value={qUnit} onChange={e => setQUnit(e.target.value)} options={[ {value:'L/min', label:'L/min'}, {value:'m3/h', label:'m³/h'}, {value:'GPM', label:'GPM'} ]} />
+                                    </div>
+                                </div>
+
+                                {/* Sección 1 */}
+                                <div className="bg-white rounded-xl shadow-sm border border-blue-200 overflow-hidden border-l-4 border-l-blue-500">
+                                    <div className="bg-blue-50 px-4 py-2 border-b border-blue-100">
+                                        <h2 className="font-bold text-blue-900 text-sm">Sección 1 (Entrada)</h2>
+                                    </div>
+                                    <div className="p-4 grid grid-cols-2 gap-3">
+                                        <InputField label="Presión (P₁)" value={p1} onChange={e => setP1(e.target.value)} unit="kPa" />
+                                        <InputField label="Elevación (Z₁)" value={z1} onChange={e => setZ1(e.target.value)} unit="m" />
+                                        <InputField label="Diámetro (D₁)" value={d1} onChange={e => setD1(e.target.value)} />
+                                        <SelectField label="Unidad D" value={dUnit} onChange={e => setDUnit(e.target.value)} options={[ {value:'mm', label:'mm'}, {value:'in', label:'in'} ]} />
+                                    </div>
+                                </div>
+
+                                {/* Sección 2 */}
+                                <div className="bg-white rounded-xl shadow-sm border border-emerald-200 overflow-hidden border-l-4 border-l-emerald-500">
+                                    <div className="bg-emerald-50 px-4 py-2 border-b border-emerald-100 flex justify-between items-center">
+                                        <h2 className="font-bold text-emerald-900 text-sm">Sección 2 (Salida)</h2>
+                                        <Sliders className="w-4 h-4 text-emerald-600" />
+                                    </div>
+                                    <div className="p-4 space-y-4">
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <InputField label="Diámetro (D₂)" value={d2} onChange={e => setD2(e.target.value)} />
+                                            <div className="pt-6 text-sm text-slate-500 font-semibold">{dUnit}</div>
+                                        </div>
+                                        
+                                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                                            <label className="block text-xs font-semibold text-slate-600 uppercase mb-2">Incógnita a Resolver:</label>
+                                            <div className="flex gap-2 mb-3">
+                                                <button onClick={() => setSolveFor('P2')} className={`flex-1 py-1 text-sm border rounded ${solveFor === 'P2' ? 'bg-emerald-100 border-emerald-400 text-emerald-800 font-bold' : 'bg-white border-slate-300 text-slate-500'}`}>Calcular P₂</button>
+                                                <button onClick={() => setSolveFor('Z2')} className={`flex-1 py-1 text-sm border rounded ${solveFor === 'Z2' ? 'bg-emerald-100 border-emerald-400 text-emerald-800 font-bold' : 'bg-white border-slate-300 text-slate-500'}`}>Calcular Z₂</button>
+                                            </div>
+
+                                            {solveFor === 'P2' ? (
+                                                <InputField label="Elevación Conocida (Z₂)" value={z2Input} onChange={e => setZ2Input(e.target.value)} unit="m" />
+                                            ) : (
+                                                <InputField label="Presión Conocida (P₂)" value={p2Input} onChange={e => setP2Input(e.target.value)} unit="kPa" />
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* PANEL DERECHO: VISUALIZACIÓN Y RESULTADOS */}
+                            <div className="lg:col-span-8 space-y-6">
+                                
+                                {/* Diagrama Dinámico */}
+                                <DynamicBernoulliDiagram results={results} d1={parseFloat(d1)} d2={parseFloat(d2)} />
+
+                                {/* Resultados Principales */}
+                                {results && (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        
+                                        {/* RESULTADO INCÓGNITA */}
+                                        <div className="bg-indigo-900 text-white rounded-xl shadow-lg p-6 border-b-4 border-indigo-500 flex flex-col justify-center items-center text-center">
+                                            <h3 className="text-indigo-300 text-sm font-bold tracking-widest uppercase mb-2">
+                                                Resultado: {solveFor === 'P2' ? 'Presión Final (P₂)' : 'Elevación Final (Z₂)'}
+                                            </h3>
+                                            <div className="text-5xl font-black mb-2">
+                                                {solveFor === 'P2' ? results.p2.toFixed(2) : results.z2.toFixed(2)}
+                                            </div>
+                                            <div className="text-indigo-200 font-mono text-lg">
+                                                {solveFor === 'P2' ? 'kPa' : 'metros'}
+                                            </div>
+                                        </div>
+
+                                        {/* COMPARATIVA DE ENERGÍAS */}
+                                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+                                            <div className="flex items-center gap-2 mb-4 border-b pb-2">
+                                                <BarChart2 className="w-5 h-5 text-slate-600" />
+                                                <h3 className="font-bold text-slate-800">Balance de Cargas (metros)</h3>
+                                            </div>
+                                            <div className="space-y-3">
+                                                <div className="flex justify-between text-sm">
+                                                    <span className="w-24 font-semibold text-slate-600">Presión (P/ρg)</span>
+                                                    <span className="w-20 text-right font-mono text-blue-600">{results.hp1.toFixed(2)}</span>
+                                                    <span className="w-20 text-right font-mono text-emerald-600">{results.hp2.toFixed(2)}</span>
+                                                    <span className={`w-20 text-right font-mono font-bold ${results.delta_hp > 0 ? 'text-green-500' : 'text-red-500'}`}>
+                                                        {results.delta_hp > 0 ? '+' : ''}{results.delta_hp.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                                <div className="flex justify-between text-sm">
+                                                    <span className="w-24 font-semibold text-slate-600">Elevación (Z)</span>
+                                                    <span className="w-20 text-right font-mono text-blue-600">{results.hz1.toFixed(2)}</span>
+                                                    <span className="w-20 text-right font-mono text-emerald-600">{results.hz2.toFixed(2)}</span>
+                                                    <span className={`w-20 text-right font-mono font-bold ${results.delta_hz > 0 ? 'text-green-500' : results.delta_hz < 0 ? 'text-red-500' : 'text-slate-400'}`}>
+                                                        {results.delta_hz > 0 ? '+' : ''}{results.delta_hz.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                                <div className="flex justify-between text-sm">
+                                                    <span className="w-24 font-semibold text-slate-600">Velocidad (v²/2g)</span>
+                                                    <span className="w-20 text-right font-mono text-blue-600">{results.hd1.toFixed(2)}</span>
+                                                    <span className="w-20 text-right font-mono text-emerald-600">{results.hd2.toFixed(2)}</span>
+                                                    <span className={`w-20 text-right font-mono font-bold ${results.delta_hd > 0 ? 'text-green-500' : results.delta_hd < 0 ? 'text-red-500' : 'text-slate-400'}`}>
+                                                        {results.delta_hd > 0 ? '+' : ''}{results.delta_hd.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                                <div className="flex justify-between text-sm pt-2 border-t border-slate-200">
+                                                    <span className="w-24 font-black text-slate-800">Carga Total (H)</span>
+                                                    <span className="w-20 text-right font-mono font-bold text-slate-800">{results.H_total.toFixed(2)}</span>
+                                                    <span className="w-20 text-right font-mono font-bold text-slate-800">{results.H_total.toFixed(2)}</span>
+                                                    <span className="w-20 text-right font-mono font-bold text-slate-400">0.00</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Panel de Experto */}
+                                <div className="bg-slate-800 rounded-xl overflow-hidden shadow-lg border border-slate-700">
+                                    <div className="bg-slate-900 px-5 py-4 border-b border-slate-700 flex items-center gap-2">
+                                        <Info className="w-5 h-5 text-indigo-400" />
+                                        <h3 className="font-bold text-white">Análisis Físico de Transformación de Energía</h3>
+                                    </div>
+                                    <div className="p-5 space-y-3">
+                                        {getInsights().map((insight, idx) => (
+                                            <div key={idx} className={`flex gap-3 p-3 rounded-lg border-l-4 ${
+                                                insight.type === 'danger' ? 'bg-red-900/20 border-red-500 text-red-200' : 
+                                                insight.type === 'warning' ? 'bg-amber-900/20 border-amber-500 text-amber-200' :
+                                                insight.type === 'success' ? 'bg-emerald-900/20 border-emerald-500 text-emerald-200' :
+                                                'bg-blue-900/20 border-blue-500 text-blue-200'
+                                            }`}>
+                                                <div className="shrink-0 mt-0.5">
+                                                    {insight.type === 'danger' || insight.type === 'warning' ? <AlertTriangle className="w-5 h-5" /> : 
+                                                     <ArrowRight className="w-5 h-5" />}
+                                                </div>
+                                                <p className="text-sm leading-relaxed">{insight.text}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<BernoulliSimulator />);
+    </script>
+</body>
+</html>
